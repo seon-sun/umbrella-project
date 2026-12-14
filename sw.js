@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
 
 // 푸시 알림
 self.addEventListener('push', e => {
-    let data = { title: '🌂 동백 우산', body: '새 알림이 있습니다.' };
+    let data = { title: '🌂 국어국문학과 우산 대여', body: '새 알림이 있습니다.' };
     try { data = e.data.json(); } catch(err) {}
     e.waitUntil(
         self.registration.showNotification(data.title, {

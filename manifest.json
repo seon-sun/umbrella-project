@@ -1,7 +1,7 @@
 {
-  "name": "동백 우산 관리자",
+  "name": "국어국문학과 우산 대여 관리자",
   "short_name": "우산관리",
-  "description": "동백 우산 대여 관리자 페이지",
+  "description": "국어국문학과 우산 대여 사업 관리자 페이지",
   "start_url": "/admin",
   "display": "standalone",
   "background_color": "#f5f6fa",

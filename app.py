@@ -52,6 +52,20 @@ app.config.update(
 )
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+
+
+def _load_easter_egg_students():
+    """EASTER_EGG_STUDENTS="2024304001:홍길동,2024304002:김철수" → {(학번, 이름), ...}"""
+    result = set()
+    for entry in os.environ.get("EASTER_EGG_STUDENTS", "").split(","):
+        sid, _, name = entry.strip().partition(":")
+        if sid.strip() and name.strip():
+            result.add((sid.strip(), name.strip()))
+    return result
+
+
+# 이스터에그(동백꽃잎) 대상. 명단은 서버에만 두고 화면에는 일치 여부만 보냄
+EASTER_EGG_STUDENTS = _load_easter_egg_students()
 VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "mailto:admin@dongbaek.com")
 
 
@@ -477,7 +491,10 @@ def umbrella_status():
     sid, name = _student_inputs(data)
     if not (valid_student_id(sid) and name):
         sid, name = None, None
-    return no_cache(jsonify({"umbrellas": public_umbrellas(sid, name)}))
+    return no_cache(jsonify({
+        "umbrellas": public_umbrellas(sid, name),
+        "special": (sid, name) in EASTER_EGG_STUDENTS,
+    }))
 
 
 @app.route("/u/action", methods=["POST"])
@@ -508,15 +525,15 @@ def umbrella_action():
                 conn.rollback()
                 cur.execute("SELECT COUNT(*) FROM umbrellas WHERE student_id=%s", (student_id,))
                 if cur.fetchone()[0] >= MAX_RENT_PER_STUDENT:
-                    msg = f"더 이상 대여 불가 ({MAX_RENT_PER_STUDENT}개 제한)"
+                    msg = f"한 사람당 {MAX_RENT_PER_STUDENT}개까지만 빌릴 수 있습니다."
                 else:
-                    msg = "이미 대여 중이거나 대여할 수 없는 우산입니다."
+                    msg = "이미 누가 빌렸거나 빌릴 수 없는 우산입니다."
                 return jsonify({"ok": False, "msg": msg})
             conn.commit()
             refresh_cache()
             notify(f"🟢 [대여] {student_name} / {student_id} → {uid}번 우산",
                    "🌂 우산 대여", f"{student_name} / {uid}번 우산 대여")
-            return jsonify({"ok": True, "msg": f"{uid}번 우산 대여 완료"})
+            return jsonify({"ok": True, "msg": f"{uid}번 우산을 빌렸습니다."})
 
         if action == "return":
             cur.execute("""
@@ -531,7 +548,7 @@ def umbrella_action():
             refresh_cache()
             notify(f"🔴 [반납] {student_name} / {student_id} → {uid}번 우산",
                    "🌂 우산 반납", f"{student_name} / {uid}번 우산 반납")
-            return jsonify({"ok": True, "msg": f"{uid}번 우산 반납 완료"})
+            return jsonify({"ok": True, "msg": f"{uid}번 우산을 반납했습니다."})
 
         return jsonify({"ok": False, "msg": "알 수 없는 요청"}), 400
     finally:
@@ -622,133 +639,320 @@ STUDENT_HTML = """<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>동백 우산 대여</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#FBFBF8">
+<title>국어국문학과 우산 대여 사업</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
+:root {
+  --paper: #FBFBF8;
+  --line: #BFD3C6;      /* 원고지 줄 */
+  --line-soft: #E3ECE6;
+  --ink: #1C2420;
+  --muted: #6E7972;
+  --leaf: #2E5A45;      /* 동백잎 */
+  --camellia: #BE1E3A;  /* 동백꽃 */
+  --serif: 'Gowun Batang', serif;
+  --sans: 'IBM Plex Sans KR', system-ui, sans-serif;
+  --cell: calc((min(100vw, 420px) - 40px) / 8);  /* 제목 8칸이 본문 폭과 꼭 맞게 */
+}
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { font-size: 18px; }
-html, body { width: 100%; overflow-x: hidden; }
-body { font-family: 'Noto Sans KR', sans-serif; background: #fff; color: #222; -webkit-text-size-adjust: none; text-size-adjust: none; }
-.wrap { width: 100%; background: #fff; min-height: 100vh; padding: 24px 16px 40px; }
-h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 6px; }
-.subtitle { font-size: 0.85rem; color: #888; margin-bottom: 20px; }
-.input-row { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
-.input-row input { width: 100%; padding: 14px 16px; border: 1.5px solid #ddd; border-radius: 10px; font-size: 1rem; outline: none; transition: border 0.2s; font-family: 'Noto Sans KR', sans-serif; }
-.input-row input:focus { border-color: #4a90e2; }
-.hint { font-size: 0.78rem; color: #aaa; margin-bottom: 14px; }
-.notice-box { background: #f8f9fb; border: 1.5px solid #dce1ea; border-radius: 10px; padding: 14px 16px; margin-bottom: 20px; }
-.notice-box .notice-title { font-size: 0.82rem; font-weight: 700; color: #555; margin-bottom: 8px; letter-spacing: 0.3px; }
-.notice-box ol { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
-.notice-box ol li { font-size: 0.8rem; color: #666; line-height: 1.5; }
-.msg { font-size: 0.85rem; color: #e74c3c; min-height: 20px; margin-bottom: 16px; font-weight: 500; }
-.umbrella-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
-.umbrella-item { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: 12px; background: #f8f9fb; border: 1.5px solid #eee; }
-.umbrella-item .label { font-size: 1rem; font-weight: 600; }
-.umbrella-item .status { font-size: 0.85rem; color: #888; margin-left: 8px; }
-.btn-rent { padding: 12px 18px; background: #4a90e2; color: #fff; border: none; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; min-width: 72px; font-family: 'Noto Sans KR', sans-serif; }
-.btn-rent:disabled { background: #c8d6e5; cursor: not-allowed; }
-.btn-return { padding: 12px 18px; background: #fff; color: #e74c3c; border: 1.5px solid #e74c3c; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; min-width: 72px; font-family: 'Noto Sans KR', sans-serif; }
-.btn-return:disabled { color: #ccc; border-color: #ddd; cursor: not-allowed; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background: var(--paper); color: var(--ink); }
+.page { max-width: 420px; margin: 0 auto; padding: 32px 20px 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+
+/* 제목: 원고지 칸에 쓴 글씨 */
+.manuscript { display: grid; gap: 6px; margin-bottom: 18px; }
+.manuscript .row { display: grid; width: max-content; grid-template-columns: repeat(8, var(--cell)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.manuscript .row span {
+  height: var(--cell); border-right: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--serif); font-weight: 700; font-size: calc(var(--cell) * 0.56); line-height: 1;
+  animation: ink-in 0.6s ease-out calc(var(--i, 0) * 70ms) both;
+}
+.manuscript .row span:first-child { border-left: 1px solid var(--line); }
+@keyframes ink-in { from { opacity: 0; filter: blur(4px); transform: scale(1.18); } to { opacity: 1; filter: none; transform: none; } }
+
+.lead { color: var(--muted); font-size: 0.9375rem; margin-bottom: 28px; }
+
+/* 입력 */
+.fields { display: grid; grid-template-columns: 2fr 3fr; gap: 12px; margin-bottom: 28px; }
+.field label { display: block; font-size: 0.8125rem; font-weight: 600; margin-bottom: 6px; }
+.field input {
+  width: 100%; height: 48px; padding: 0 2px; border: 0; border-bottom: 1.5px solid var(--line);
+  background: transparent; font-family: var(--serif); font-size: 1.25rem; color: var(--ink); border-radius: 0;
+  transition: border-color 0.2s;
+}
+.field input::placeholder { color: #B4BDB7; font-family: var(--sans); font-size: 0.9375rem; }
+.field input:focus { outline: none; border-bottom-color: var(--leaf); }
+.field input[aria-invalid="true"] { border-bottom-color: var(--camellia); }
+
+/* 우산 칸 */
+.count { font-size: 0.9375rem; margin-bottom: 12px; }
+.count b { font-family: var(--serif); font-size: 1.375rem; font-weight: 700; color: var(--leaf); margin: 0 2px; }
+.grid { display: grid; grid-template-columns: repeat(6, 1fr); row-gap: 8px; }
+.cell {
+  aspect-ratio: 1; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); border-right: 1px solid var(--line);
+  background: transparent; color: var(--ink); cursor: pointer;
+  font-family: var(--serif); font-size: 1.25rem; font-weight: 700;
+  -webkit-tap-highlight-color: transparent; transition: background-color 0.15s, color 0.15s;
+}
+.cell:nth-child(6n + 1) { border-left: 1px solid var(--line); }
+.cell[data-state="available"]:hover { background: var(--line-soft); }
+.cell[data-state="rented"] { background: var(--line-soft); color: #A9B4AD; cursor: default; font-weight: 400; }
+.cell[data-state="broken"] {
+  color: #A9B4AD; cursor: default; font-weight: 400;
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), #C9D3CD calc(50% - 0.75px), #C9D3CD calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+.cell[data-state="mine"] { background: var(--camellia); color: #fff; }
+.cell.is-selected { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.cell[data-state="mine"].is-selected { box-shadow: inset 0 0 0 2.5px var(--camellia), inset 0 0 0 4.5px #fff; }
+.cell:focus-visible { outline: 2.5px solid var(--leaf); outline-offset: 2px; position: relative; z-index: 1; }
+
+.legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 14px 0 28px; font-size: 0.8125rem; color: var(--muted); list-style: none; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border: 1px solid var(--line); display: inline-block; }
+.legend .sw-rented { background: var(--line-soft); }
+.legend .sw-mine { background: var(--camellia); border-color: var(--camellia); }
+.legend .sw-broken { background: linear-gradient(to top right, transparent 45%, #C9D3CD 45%, #C9D3CD 55%, transparent 55%); }
+
+/* 안내 */
+.rules { margin: 0 0 32px; padding: 14px 0 14px 14px; border-left: 2px solid var(--camellia); background: #F6F8F6; list-style: none; display: grid; gap: 6px; }
+.rules li { font-size: 0.8125rem; color: var(--muted); padding-left: 14px; position: relative; }
+.rules li::before { content: ""; position: absolute; left: 0; top: 0.6em; width: 5px; height: 5px; background: var(--line); }
+.rules strong { color: var(--ink); font-weight: 600; }
+
+/* 하단 동작 바 */
+.bar {
+  position: sticky; bottom: 0; margin: auto -20px 0; padding: 14px 20px calc(14px + env(safe-area-inset-bottom));
+  background: rgba(251, 251, 248, 0.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; min-height: 76px;
+}
+.bar-text { flex: 1; min-width: 0; }
+.bar-title { font-family: var(--serif); font-size: 1.125rem; font-weight: 700; }
+.bar-note { font-size: 0.8125rem; color: var(--muted); min-height: 1.2em; }
+.bar-note[data-tone="ok"] { color: var(--leaf); font-weight: 500; }
+.bar-note[data-tone="err"] { color: var(--camellia); font-weight: 500; }
+.bar-btn {
+  height: 48px; padding: 0 24px; border: 0; border-radius: 4px; background: var(--leaf); color: #fff;
+  font-family: var(--sans); font-size: 1rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.bar-btn[data-mode="return"] { background: var(--camellia); }
+.bar-btn:disabled { background: #C9D3CD; cursor: not-allowed; }
+.bar-btn[hidden] { display: none; }
+.bar-btn:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+
+/* 이스터에그: 동백 */
+.petal-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; perspective: 700px; }
+.petal { position: absolute; top: -70px; left: var(--x); width: var(--size); animation: petal-fall var(--dur) cubic-bezier(0.32, 0.08, 0.58, 1) var(--delay) both; }
+.petal-sway { animation: petal-sway var(--sway) ease-in-out var(--delay) infinite alternate; }
+.petal svg { display: block; width: 100%; height: auto; overflow: visible; animation: petal-spin var(--spin) linear infinite; }
+.petal.is-near { filter: blur(1.8px); }
+.petal.is-far { filter: blur(0.5px) saturate(0.8); opacity: 0.7; }
+.petal.is-flower svg { animation-name: flower-spin; }
+@keyframes petal-fall {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  5% { opacity: 1; }
+  100% { transform: translate3d(var(--dx), calc(100vh + 140px), 0); opacity: 1; }
+}
+@keyframes petal-sway { from { transform: translateX(calc(var(--amp) * -1)); } to { transform: translateX(var(--amp)); } }
+@keyframes petal-spin {
+  from { transform: rotate(var(--r0)) rotate3d(var(--ax), 1, 0.25, 0deg); }
+  to { transform: rotate(var(--r0)) rotate3d(var(--ax), 1, 0.25, 360deg); }
+}
+@keyframes flower-spin {
+  from { transform: rotate(var(--r0)) rotateX(20deg); }
+  to { transform: rotate(calc(var(--r0) + 220deg)) rotateX(35deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manuscript .row span { animation: none; }
+  .petal-layer { display: none; }
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>🌂 동백 우산 대여</h1>
-  <div class="subtitle">이름과 학번을 입력 후 대여/반납해주세요</div>
-  <p class="msg" id="msgBox"></p>
-  <div class="input-row">
-    <input type="text" id="student_name" placeholder="이름" maxlength="{{ max_name_len }}" autocomplete="name">
-    <input type="text" id="student_id" placeholder="학번 (10자리)" inputmode="numeric" maxlength="10">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <radialGradient id="petalFill" cx="50%" cy="100%" r="100%">
+      <stop offset="0" stop-color="#6E0820"/>
+      <stop offset="0.4" stop-color="#B81836"/>
+      <stop offset="0.8" stop-color="#D93453"/>
+      <stop offset="1" stop-color="#EC6A82"/>
+    </radialGradient>
+    <linearGradient id="petalSheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.38"/>
+      <stop offset="0.45" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="petalPath" d="M20 43 C 8 36, 1 24, 3 13 C 5 4, 13 1, 20 6 C 27 1, 35 4, 37 13 C 39 24, 32 36, 20 43 Z"/>
+    <symbol id="petal" viewBox="0 0 40 44">
+      <use href="#petalPath" fill="url(#petalFill)"/>
+      <use href="#petalPath" fill="url(#petalSheen)"/>
+      <path d="M20 40 C 19.5 30, 19.5 18, 20 9 M20 33 C 15 27, 11 21, 8.5 14 M20 33 C 25 27, 29 21, 31.5 14" fill="none" stroke="#5A0618" stroke-opacity="0.2" stroke-width="0.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="camellia" viewBox="-48 -48 96 96">
+      <g transform="scale(1.02)">
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(0) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(72) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(144) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(216) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(288) translate(-20 -44)"/>
+      </g>
+      <g transform="scale(0.62)" opacity="0.95">
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(36) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(108) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(180) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(252) translate(-20 -44)"/>
+        <use href="#petalPath" fill="url(#petalFill)" transform="rotate(324) translate(-20 -44)"/>
+      </g>
+      <circle r="10" fill="#F4E3A1"/>
+      <g fill="#E3A812">
+        <circle cx="0" cy="-7" r="2.2"/><circle cx="6.7" cy="-2.2" r="2.2"/><circle cx="4.1" cy="5.7" r="2.2"/>
+        <circle cx="-4.1" cy="5.7" r="2.2"/><circle cx="-6.7" cy="-2.2" r="2.2"/><circle cx="0" cy="0" r="2.4"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<main class="page">
+  <h1 class="manuscript" aria-label="국어국문학과 우산 대여 사업">
+    <span class="row" aria-hidden="true"><span style="--i:0">국</span><span style="--i:1">어</span><span style="--i:2">국</span><span style="--i:3">문</span><span style="--i:4">학</span><span style="--i:5">과</span><span></span><span></span></span>
+    <span class="row" aria-hidden="true"><span style="--i:6">우</span><span style="--i:7">산</span><span></span><span style="--i:8">대</span><span style="--i:9">여</span><span></span><span style="--i:10">사</span><span style="--i:11">업</span></span>
+  </h1>
+  <p class="lead">이름과 학번을 입력하고 우산을 고르세요.</p>
+
+  <div class="fields">
+    <div class="field">
+      <label for="student_name">이름</label>
+      <input type="text" id="student_name" placeholder="홍길동" maxlength="{{ max_name_len }}" autocomplete="name">
+    </div>
+    <div class="field">
+      <label for="student_id">학번</label>
+      <input type="text" id="student_id" placeholder="10자리" inputmode="numeric" maxlength="10" autocomplete="off">
+    </div>
   </div>
-  <div class="hint">학번 형식: 10자리 숫자</div>
-  <div class="notice-box">
-    <div class="notice-title">📢 공지사항📢</div>
-    <ol>
-      <li>본 사업은 <strong>국어국문학과 재학생 및 휴학생</strong>만<br>참여 가능합니다.</li>
-      <li>반납 기한은 대여일로부터 <strong>{{ rent_days }}일</strong>입니다.</li>
-      <li>기한 내 미반납 시, 분실, 파손 시 <strong>부담금</strong>이<br>청구될 수 있습니다.</li>
-    </ol>
+
+  <ul class="rules" aria-label="이용 안내">
+    <li><strong>국어국문학과 재학생과 휴학생</strong>만 이용할 수 있습니다.</li>
+    <li>반납 기한은 빌린 날로부터 <strong>{{ rent_days }}일</strong>입니다.</li>
+    <li>기한을 넘기거나, 잃어버리거나, 망가뜨리면 <strong>부담금</strong>이 청구될 수 있습니다.</li>
+  </ul>
+
+  <p class="count">빌릴 수 있는 우산 <b id="availCount">0</b>개</p>
+  <div class="grid" id="grid" role="group" aria-label="우산 목록"></div>
+  <ul class="legend">
+    <li><i></i>빌릴 수 있음</li>
+    <li><i class="sw-rented"></i>대여 중</li>
+    <li><i class="sw-mine"></i>내가 빌린 우산</li>
+    <li><i class="sw-broken"></i>분실/고장</li>
+  </ul>
+
+  <div class="bar">
+    <div class="bar-text">
+      <div class="bar-title" id="barTitle">우산을 고르세요</div>
+      <div class="bar-note" id="barNote" role="status" aria-live="polite"></div>
+    </div>
+    <button class="bar-btn" id="barBtn" type="button" hidden>빌리기</button>
   </div>
-  <div class="umbrella-list" id="list"></div>
-</div>
+</main>
 
 <script>
-const INITIAL = {{ umbrellas | tojson }};
 const POLL_MS = 3000;
-const STATUS_LABEL = { available: '🟢 사용 가능', broken: '🟡 분실/고장', rented: '🔴 대여 중' };
+const $ = id => document.getElementById(id);
+const gridEl = $('grid'), sidInput = $('student_id'), nameInput = $('student_name');
+const barTitle = $('barTitle'), barNote = $('barNote'), barBtn = $('barBtn'), availEl = $('availCount');
 
-const listEl = document.getElementById('list');
-const sidInput = document.getElementById('student_id');
-const nameInput = document.getElementById('student_name');
-const msgBox = document.getElementById('msgBox');
+let umbrellas = {{ umbrellas | tojson }};
+let selectedId = null;
+let busy = false;
+let flash = null;          // 대여/반납 결과 메시지 { text, tone }
+let flashTimer = null;
 
-function getInputs() {
-  return { sid: sidInput.value.trim(), name: nameInput.value.trim() };
-}
-function isValid() {
-  const { sid, name } = getInputs();
-  return /^\\d{4}304\\d{3}$/.test(sid) && name.length > 0;
-}
+const STATE_LABEL = { available: '빌릴 수 있음', rented: '대여 중', mine: '내가 빌린 우산', broken: '분실/고장' };
 
-// 항목 생성 (텍스트는 모두 textContent로 → HTML 주입 불가)
-function ensureItem(id) {
-  let item = document.getElementById('item-' + id);
-  if (item) return item;
-  item = document.createElement('div');
-  item.className = 'umbrella-item';
-  item.id = 'item-' + id;
-  const left = document.createElement('div');
-  const label = document.createElement('span');
-  label.className = 'label';
-  label.textContent = id + '번 우산';
-  const status = document.createElement('span');
-  status.className = 'status';
-  left.append(label, status);
-  const btns = document.createElement('div');
-  btns.className = 'btns';
-  item.append(left, btns);
-  listEl.appendChild(item);
-  return item;
-}
+function getInputs() { return { sid: sidInput.value.trim(), name: nameInput.value.trim() }; }
+function validSid(sid) { return /^[0-9]{4}304[0-9]{3}$/.test(sid); }
+function isValid() { const { sid, name } = getInputs(); return validSid(sid) && name.length > 0; }
+function cellState(u) { return u.status === 'rented' ? (u.mine ? 'mine' : 'rented') : u.status; }
+function selectable(u) { const s = cellState(u); return s === 'available' || s === 'mine'; }
+function selected() { return umbrellas.find(u => u.id === selectedId); }
 
-function makeButton(u) {
-  const b = document.createElement('button');
-  if (u.status === 'available') {
-    b.className = 'btn-rent';
-    b.textContent = '대여';
-    b.onclick = () => doAction('rent', u.id, b);
-  } else if (u.status === 'broken') {
-    b.className = 'btn-rent';
-    b.textContent = '분실/고장';
-    b.dataset.locked = '1';
-    b.disabled = true;
-  } else {
-    b.className = 'btn-return';
-    b.textContent = '반납';
-    if (!u.mine) b.dataset.locked = '1';
-    b.onclick = () => doAction('return', u.id, b);
-  }
-  return b;
-}
-
-function render(umbrellas) {
+function renderGrid() {
   umbrellas.forEach(u => {
-    const item = ensureItem(u.id);
-    const key = u.status + (u.mine ? ':mine' : '');
-    if (item.dataset.key === key) return;
-    item.dataset.key = key;
-    item.querySelector('.status').textContent = STATUS_LABEL[u.status] || u.status;
-    item.querySelector('.btns').replaceChildren(makeButton(u));
+    let cell = $('u-' + u.id);
+    if (!cell) {
+      cell = document.createElement('button');
+      cell.type = 'button';
+      cell.id = 'u-' + u.id;
+      cell.className = 'cell';
+      cell.textContent = u.id;
+      cell.addEventListener('click', () => select(u.id));
+      gridEl.appendChild(cell);
+    }
+    const state = cellState(u);
+    cell.dataset.state = state;
+    cell.disabled = !selectable(u);
+    cell.classList.toggle('is-selected', u.id === selectedId);
+    cell.setAttribute('aria-pressed', u.id === selectedId ? 'true' : 'false');
+    cell.setAttribute('aria-label', u.id + '번 우산, ' + STATE_LABEL[state]);
   });
-  updateButtons();
+  availEl.textContent = umbrellas.filter(u => u.status === 'available').length;
 }
 
-function updateButtons() {
-  const valid = isValid();
-  listEl.querySelectorAll('button').forEach(b => {
-    b.disabled = !valid || b.dataset.locked === '1' || b.dataset.busy === '1';
-  });
+function inputProblem() {
+  const { sid, name } = getInputs();
+  if (!name) return '이름을 입력하세요';
+  if (!sid) return '학번을 입력하세요';
+  if (!validSid(sid)) return '학번 10자리를 확인하세요';
+  return '';
+}
+
+function renderBar() {
+  const sel = selected();
+  const problem = inputProblem();
+  const { sid } = getInputs();
+  sidInput.setAttribute('aria-invalid', sid.length === 10 && !validSid(sid) ? 'true' : 'false');
+
+  if (sel) {
+    const mode = cellState(sel) === 'mine' ? 'return' : 'rent';
+    barTitle.textContent = sel.id + '번 우산';
+    barBtn.hidden = false;
+    barBtn.dataset.mode = mode;
+    barBtn.textContent = busy ? '처리 중' : (mode === 'return' ? '반납하기' : '빌리기');
+    barBtn.disabled = busy || !!problem;
+  } else {
+    barTitle.textContent = '우산을 고르세요';
+    barBtn.hidden = true;
+  }
+
+  if (flash) {
+    barNote.textContent = flash.text;
+    barNote.dataset.tone = flash.tone;
+  } else {
+    barNote.textContent = sel ? problem : '';
+    barNote.dataset.tone = '';
+  }
+}
+
+function update() {
+  const sel = selected();
+  if (sel && !selectable(sel)) selectedId = null;
+  renderGrid();
+  renderBar();
+}
+
+function select(id) {
+  selectedId = selectedId === id ? null : id;
+  flash = null;
+  update();
+}
+
+function showFlash(text, tone) {
+  flash = { text, tone };
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { flash = null; renderBar(); }, 4000);
 }
 
 async function refresh() {
@@ -759,40 +963,113 @@ async function refresh() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ student_id: sid, student_name: name })
     });
-    render((await res.json()).umbrellas);
+    const data = await res.json();
+    umbrellas = data.umbrellas;
+    update();
+    handleSpecial(data.special, sid + '|' + name, name);
   } catch (e) {}
 }
 
-async function doAction(action, id, btn) {
-  if (!isValid()) return;
+barBtn.addEventListener('click', async () => {
+  const sel = selected();
+  if (!sel || busy || !isValid()) return;
+  const action = barBtn.dataset.mode;
   const { sid, name } = getInputs();
-  btn.dataset.busy = '1';
-  updateButtons();
+  busy = true;
+  renderBar();
   try {
     const res = await fetch('/u/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, id, student_id: sid, student_name: name })
+      body: JSON.stringify({ action, id: sel.id, student_id: sid, student_name: name })
     });
     const data = await res.json();
-    msgBox.textContent = data.msg || '';
+    showFlash(data.msg || '', data.ok ? 'ok' : 'err');
+    if (data.ok) selectedId = null;
   } catch (e) {
-    msgBox.textContent = '네트워크 오류. 다시 시도해주세요.';
+    showFlash('연결이 끊겼습니다. 다시 시도하세요.', 'err');
   }
-  delete btn.dataset.busy;
+  busy = false;
   await refresh();
-}
+});
 
 let inputTimer = null;
 function onInput() {
-  updateButtons();
+  flash = null;
+  renderBar();
   clearTimeout(inputTimer);
   inputTimer = setTimeout(refresh, 400);  // 입력이 바뀌면 본인 우산 여부 다시 확인
 }
 sidInput.addEventListener('input', onInput);
 nameInput.addEventListener('input', onInput);
 
-render(INITIAL);
+// ---- 이스터에그: 특정 학번+이름이면 동백이 흩날림 ----
+let specialKey = null;  // 이미 보여준 입력값 (같은 입력에 반복 재생 방지)
+
+function handleSpecial(special, key, name) {
+  if (!special) { specialKey = null; return; }
+  if (specialKey === key) return;
+  specialKey = key;
+  bloom(name);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function rand(min, max) { return min + Math.random() * (max - min); }
+
+function makeSymbol(id, viewBox) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', '#' + id);
+  svg.appendChild(use);
+  return svg;
+}
+
+function spawn(layer, opts) {
+  const p = document.createElement('div');
+  p.className = 'petal' + (opts.cls ? ' ' + opts.cls : '');
+  const vars = {
+    '--x': rand(-8, 100) + 'vw',
+    '--dx': rand(-60, 180) + 'px',           // 바람은 대체로 오른쪽으로
+    '--size': opts.size + 'px',
+    '--dur': opts.dur + 's',
+    '--delay': rand(0, opts.spread) + 's',
+    '--sway': rand(1.4, 2.8) + 's',
+    '--amp': rand(10, 34) + 'px',
+    '--spin': rand(2.2, 4.8) + 's',
+    '--r0': rand(0, 360) + 'deg',
+    '--ax': rand(-1, 1).toFixed(2)
+  };
+  Object.entries(vars).forEach(([k, v]) => p.style.setProperty(k, v));
+  const sway = document.createElement('div');
+  sway.className = 'petal-sway';
+  sway.appendChild(opts.flower ? makeSymbol('camellia', '-48 -48 96 96') : makeSymbol('petal', '0 0 40 44'));
+  p.appendChild(sway);
+  p.addEventListener('animationend', e => { if (e.target === p) p.remove(); });
+  layer.appendChild(p);
+}
+
+function bloom(name) {
+  let layer = document.querySelector('.petal-layer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.className = 'petal-layer';
+    document.body.appendChild(layer);
+  }
+  for (let i = 0; i < 40; i++) {
+    const r = Math.random();
+    if (r < 0.2) spawn(layer, { cls: 'is-near', size: rand(26, 36), dur: rand(4.2, 5.8), spread: 3.5 });
+    else if (r < 0.45) spawn(layer, { cls: 'is-far', size: rand(9, 13), dur: rand(8, 11), spread: 4.5 });
+    else spawn(layer, { size: rand(14, 22), dur: rand(6, 8.5), spread: 4 });
+  }
+  // 동백은 꽃째로 떨어진다
+  for (let i = 0; i < 3; i++) {
+    spawn(layer, { cls: 'is-flower', flower: true, size: rand(40, 52), dur: rand(6.5, 8), spread: 2.5 });
+  }
+}
+
+update();
 setInterval(refresh, POLL_MS);
 </script>
 </body>

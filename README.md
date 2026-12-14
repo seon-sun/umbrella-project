@@ -1,4 +1,4 @@
-# 동백 우산 대여
+# 국어국문학과 우산 대여 사업
 
 국어국문학과 우산 대여 웹앱 (Flask + PostgreSQL, Render 배포).
 
@@ -19,6 +19,7 @@
 | `SECRET_KEY` | O | 로그인 세션 서명 키 (없으면 재시작마다 재로그인) |
 | `VAPID_PRIVATE_KEY` | | 웹 푸시 개인키 (없으면 푸시 꺼짐) |
 | `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID` | | 디스코드 알림 (없으면 꺼짐) |
+| `EASTER_EGG_STUDENTS` | | 동백꽃잎 이스터에그 대상. `학번:이름` 을 쉼표로 구분 (예: `2024304001:홍길동,2024304002:김철수`) |
 
 키 생성:
 
