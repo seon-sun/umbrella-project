@@ -837,7 +837,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
   <ul class="rules" aria-label="이용 안내">
     <li><strong>국어국문학과 재학생과 휴학생</strong>만 이용할 수 있습니다.</li>
     <li>반납 기한은 빌린 날로부터 <strong>{{ rent_days }}일</strong>입니다.</li>
-    <li>기한을 넘기거나, 잃어버리거나, 망가뜨리면 <strong>부담금</strong>이 청구될 수 있습니다.</li>
+    <li>분실, 파손, 기한 내 미반납 시 <strong>부담금</strong>이 청구될 수 있습니다.</li>
   </ul>
 
   <p class="count">빌릴 수 있는 우산 <b id="availCount">0</b>개</p>
