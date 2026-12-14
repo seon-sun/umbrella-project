@@ -660,7 +660,7 @@ STUDENT_HTML = """<!DOCTYPE html>
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background: var(--paper); color: var(--ink); }
+body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background: var(--paper); color: var(--ink); word-break: keep-all; overflow-wrap: break-word; }
 .page { max-width: 420px; margin: 0 auto; padding: 32px 20px 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 
 /* 제목: 원고지 칸에 쓴 글씨 */
@@ -821,7 +821,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
     <span class="row" aria-hidden="true"><span style="--i:0">국</span><span style="--i:1">어</span><span style="--i:2">국</span><span style="--i:3">문</span><span style="--i:4">학</span><span style="--i:5">과</span><span></span><span></span></span>
     <span class="row" aria-hidden="true"><span style="--i:6">우</span><span style="--i:7">산</span><span></span><span style="--i:8">대</span><span style="--i:9">여</span><span></span><span style="--i:10">사</span><span style="--i:11">업</span></span>
   </h1>
-  <p class="lead">이름과 학번을 입력하고 우산을 고르세요.</p>
+  <p class="lead">이름과 학번을 입력하고 우산을 고른 후, 대여/반납을 진행해주세요.</p>
 
   <div class="fields">
     <div class="field">
