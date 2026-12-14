@@ -2,7 +2,7 @@
   "name": "동백 우산 관리자",
   "short_name": "우산관리",
   "description": "동백 우산 대여 관리자 페이지",
-  "start_url": "/admin?pass=0927",
+  "start_url": "/admin",
   "display": "standalone",
   "background_color": "#f5f6fa",
   "theme_color": "#4a90e2",

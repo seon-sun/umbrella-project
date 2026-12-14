@@ -1,0 +1,13 @@
+# 비밀 정보
+DISCORD_BOT_TOKEN.txt
+.env
+*.env
+
+# 로컬 DB (운영은 PostgreSQL)
+*.db
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/

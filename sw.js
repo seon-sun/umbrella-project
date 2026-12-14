@@ -30,5 +30,5 @@ self.addEventListener('push', e => {
 
 self.addEventListener('notificationclick', e => {
     e.notification.close();
-    e.waitUntil(clients.openWindow('/admin?pass=0927'));
+    e.waitUntil(clients.openWindow('/admin'));
 });
