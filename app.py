@@ -476,18 +476,97 @@ def push_subscribe():
 
 
 # ------------------
+# 학생 화면 입장 토큰 (QR로 들어올 때 발급, 5분 미사용 시 폐기)
+#   - 서버 메모리에만 보관 → DB 부하 없음. 서버 재시작 시 모두 사라짐(QR 다시 찍으면 됨)
+#   - 폐기된 토큰으로는 새로고침해도 잠금 화면만 나오고, 대여/반납도 거부됨
+# ------------------
+PAGE_IDLE_SEC = 5 * 60
+MAX_PAGE_TOKENS = 5000          # 주소를 대량으로 열어 메모리를 채우는 것 방지
+_page_tokens = {}               # token -> [만료 시각(time.time()), 화면이 실제로 동작했는지]
+_page_tokens_lock = threading.Lock()
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{20,64}")
+
+
+def _prune_page_tokens(now):
+    """만료 토큰 삭제. 그래도 상한을 넘으면 '화면이 한 번도 동작하지 않은' 토큰부터 버림.
+    → 누가 주소만 대량으로 열어도 실제 사용 중인 학생의 토큰은 밀려나지 않음. (lock 안에서 호출)"""
+    for t in [t for t, (exp, _) in _page_tokens.items() if exp <= now]:
+        del _page_tokens[t]
+    target = MAX_PAGE_TOKENS - MAX_PAGE_TOKENS // 10   # 한 번 정리할 때 여유분 확보
+    if len(_page_tokens) > target:
+        # 미사용 먼저, 그 안에서는 만료가 임박한 순
+        victims = sorted(_page_tokens.items(), key=lambda kv: (kv[1][1], kv[1][0]))
+        for t, _ in victims[:len(_page_tokens) - target]:
+            del _page_tokens[t]
+
+
+def issue_page_token():
+    token = secrets.token_urlsafe(24)
+    now = time.time()
+    with _page_tokens_lock:
+        if len(_page_tokens) >= MAX_PAGE_TOKENS:
+            _prune_page_tokens(now)
+        _page_tokens[token] = [now + PAGE_IDLE_SEC, False]
+    return token
+
+
+def check_page_token(token, touch=False, used=False):
+    """유효하면 True.
+    touch=True: 사용자가 조작한 것으로 보고 만료를 5분 연장.
+    used=True: 화면의 스크립트가 서버와 통신함(실제 사용 중인 화면)으로 표시."""
+    if not isinstance(token, str) or not _TOKEN_RE.fullmatch(token):
+        return False
+    now = time.time()
+    with _page_tokens_lock:
+        entry = _page_tokens.get(token)
+        if entry is None or entry[0] <= now:
+            _page_tokens.pop(token, None)
+            return False
+        if touch:
+            entry[0] = now + PAGE_IDLE_SEC
+        if used:
+            entry[1] = True
+        return True
+
+
+def revoke_page_token(token):
+    if isinstance(token, str):
+        with _page_tokens_lock:
+            _page_tokens.pop(token, None)
+
+
+def _expired_response():
+    return jsonify({"ok": False, "expired": True, "msg": "QR 코드를 다시 찍어 주세요."}), 401
+
+
+# ------------------
 # 학생: 상태 조회 / 대여 / 반납
 # ------------------
+def _json_body():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
 def _student_inputs(data):
     sid = str(data.get("student_id") or "").strip()
     name = str(data.get("student_name") or "").strip()
     return sid, name
 
 
-@app.route("/u/status", methods=["GET", "POST"])
+@app.route("/u/expire", methods=["POST"])
+def umbrella_expire():
+    # 화면이 잠길 때 브라우저가 알려줌 → 바로 폐기해서 새로고침으로 다시 못 들어오게
+    revoke_page_token(_json_body().get("t"))
+    return "", 204
+
+
+@app.route("/u/status", methods=["POST"])
 def umbrella_status():
-    # POST로 본인 학번/이름을 보내면 본인 대여 우산에 mine=True 표시 (개인정보는 응답에 포함 안 함)
-    data = (request.get_json(silent=True) or {}) if request.method == "POST" else {}
+    # 본인 학번/이름을 보내면 본인 대여 우산에 mine=True 표시 (개인정보는 응답에 포함 안 함)
+    data = _json_body()
+    # active: 마지막 요청 이후 사용자가 화면을 조작했는지 (자동 새로고침만으로는 연장 안 됨)
+    if not check_page_token(data.get("t"), touch=data.get("active") is True, used=True):
+        return _expired_response()
     sid, name = _student_inputs(data)
     if not (valid_student_id(sid) and name):
         sid, name = None, None
@@ -499,7 +578,9 @@ def umbrella_status():
 
 @app.route("/u/action", methods=["POST"])
 def umbrella_action():
-    data = request.get_json(silent=True) or {}
+    data = _json_body()
+    if not check_page_token(data.get("t"), touch=True, used=True):
+        return _expired_response()
     action = data.get("action")
     uid = _parse_id(data.get("id"))
     student_id, student_name = _student_inputs(data)
@@ -641,6 +722,7 @@ STUDENT_HTML = """<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#FBFBF8">
+<meta name="referrer" content="same-origin"><!-- 주소의 입장 토큰이 외부(폰트 서버 등)로 전달되지 않게 -->
 <title>국어국문학과 우산 대여 사업</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -906,6 +988,8 @@ const $ = id => document.getElementById(id);
 const gridEl = $('grid'), sidInput = $('student_id'), nameInput = $('student_name');
 const barTitle = $('barTitle'), barNote = $('barNote'), barBtn = $('barBtn'), availEl = $('availCount');
 
+const PAGE_TOKEN = {{ token | tojson }};   // QR로 들어올 때 받은 입장 토큰 (폐기되면 null)
+const START_LOCKED = {{ locked | tojson }};
 let umbrellas = {{ umbrellas | tojson }};
 let selectedId = null;
 let busy = false;
@@ -1001,13 +1085,16 @@ async function refresh() {
   if (expired) return;
   try {
     const { sid, name } = getInputs();
+    const active = activeSinceSync;
+    activeSinceSync = false;
     const res = await fetch('/u/status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ student_id: sid, student_name: name })
+      body: JSON.stringify({ t: PAGE_TOKEN, active, student_id: sid, student_name: name })
     });
     const data = await res.json();
     if (expired) return;  // 기다리는 사이 만료됐으면 무시
+    if (data.expired) { expire(EXPIRED_TEXT); return; }  // 서버에서 토큰이 폐기됨 (서버 재시작 등)
     umbrellas = data.umbrellas;
     update();
     handleSpecial(data.special, sid + '|' + name, name);
@@ -1021,19 +1108,22 @@ barBtn.addEventListener('click', async () => {
   const { sid, name } = getInputs();
   busy = true;
   renderBar();
+  let tokenExpired = false;
   try {
     const res = await fetch('/u/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, id: sel.id, student_id: sid, student_name: name })
+      body: JSON.stringify({ t: PAGE_TOKEN, action, id: sel.id, student_id: sid, student_name: name })
     });
     const data = await res.json();
+    tokenExpired = !!data.expired;
     showFlash(data.msg || '', data.ok ? 'ok' : 'err');
     if (data.ok) selectedId = null;
   } catch (e) {
     showFlash('연결이 끊겼습니다. 다시 시도하세요.', 'err');
   }
   busy = false;
+  if (tokenExpired) { expire(EXPIRED_TEXT); return; }
   await refresh();
 });
 
@@ -1119,6 +1209,7 @@ function bloom(name) {
 const IDLE_MS = 5 * 60 * 1000;
 const idleEl = $('idle'), mainEl = document.querySelector('main');
 let lastActivity = Date.now();
+let activeSinceSync = false;   // 마지막 서버 요청 이후 조작이 있었는지 → 서버 토큰 만료 연장
 let expired = false;
 let pollTimer = null;
 
@@ -1127,13 +1218,22 @@ function startPolling() {
   pollTimer = setInterval(refresh, POLL_MS);
 }
 
-function markActive() { if (!expired) lastActivity = Date.now(); }
+function markActive() {
+  if (expired) return;
+  lastActivity = Date.now();
+  activeSinceSync = true;
+}
 ['pointerdown', 'keydown', 'input', 'scroll', 'touchstart'].forEach(ev =>
   window.addEventListener(ev, markActive, { passive: true, capture: true }));
 
-function expire() {
-  if (expired || busy) return;  // 대여/반납 처리 중이면 끝난 뒤에 다시 확인
+// 5분 미사용이 아니라 접속 자체가 만료된 경우(새로고침, 서버 재시작 등)에 쓰는 문구
+const EXPIRED_TEXT = '접속이 만료되어, 개인정보 보호를 위해 입력한 이름과 학번을 지웠습니다.';
+
+function expire(text) {
+  if (expired) return;
+  if (busy && !text) return;  // 대여/반납 처리 중이면 끝난 뒤에 다시 확인
   expired = true;
+  if (text) $('idleText').textContent = text;
   clearInterval(pollTimer);
   clearTimeout(inputTimer);
   nameInput.value = '';
@@ -1147,6 +1247,14 @@ function expire() {
   mainEl.inert = true;
   idleEl.hidden = false;
   $('idleBox').focus();
+  // 서버에도 알려 토큰을 바로 폐기 → 새로고침해도 다시 못 들어옴
+  if (PAGE_TOKEN) {
+    fetch('/u/expire', {
+      method: 'POST', keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ t: PAGE_TOKEN })
+    }).catch(() => {});
+  }
 }
 
 function checkIdle() {
@@ -1155,9 +1263,16 @@ function checkIdle() {
 setInterval(checkIdle, 15000);
 // 휴대폰 화면이 꺼졌다 켜지면 타이머가 늦게 돌 수 있어 바로 확인
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIdle(); });
+// 뒤로가기로 브라우저가 저장해 둔 화면을 되살린 경우에도 확인
+window.addEventListener('pageshow', e => { if (e.persisted) { checkIdle(); refresh(); } });
 
-update();
-startPolling();
+if (START_LOCKED) {
+  // 폐기된 토큰으로 새로고침/재접속 → 처음부터 잠금 화면
+  expire(EXPIRED_TEXT);
+} else {
+  update();
+  startPolling();
+}
 </script>
 </body>
 </html>
@@ -1171,9 +1286,17 @@ def index():
 
 @app.route("/u/all")
 def all_umbrellas():
+    token = request.args.get("t")
+    if token is None:
+        # QR로 처음 들어옴 → 새 입장 토큰을 붙인 주소로 이동
+        return no_cache(redirect("/u/all?t=" + issue_page_token(), code=302))
+    # 새로고침도 사용자 조작으로 보고 연장. 폐기·만료된 토큰이면 잠금 화면만 보여줌
+    locked = not check_page_token(token, touch=True)
     return no_cache(make_response(render_template_string(
         STUDENT_HTML,
-        umbrellas=public_umbrellas(),
+        umbrellas=[] if locked else public_umbrellas(),
+        token=None if locked else token,
+        locked=locked,
         rent_days=RENT_DAYS,
         max_name_len=MAX_NAME_LEN,
     )))
