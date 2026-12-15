@@ -744,6 +744,17 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
 .bar-btn[hidden] { display: none; }
 .bar-btn:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
 
+/* 오래 사용하지 않았을 때 재시작 화면 */
+.idle {
+  position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px;
+  background: var(--paper);
+}
+.idle[hidden] { display: none; }
+.idle-box { width: 100%; max-width: 320px; padding: 28px 8px; text-align: center; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.idle-title { font-family: var(--serif); font-size: 1.25rem; font-weight: 700; margin-bottom: 8px; }
+.idle-box:focus { outline: none; }
+.idle-text { font-size: 0.875rem; color: var(--muted); }
+
 /* 이스터에그: 동백 */
 .petal-layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 50; perspective: 700px; }
 .petal { position: absolute; top: -70px; left: var(--x); width: var(--size); animation: petal-fall var(--dur) cubic-bezier(0.32, 0.08, 0.58, 1) var(--delay) both; }
@@ -858,6 +869,13 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
   </div>
 </main>
 
+<div class="idle" id="idle" role="dialog" aria-modal="true" aria-labelledby="idleTitle" aria-describedby="idleText" hidden>
+  <div class="idle-box" id="idleBox" tabindex="-1">
+    <p class="idle-title" id="idleTitle">QR 코드를 다시 찍어 주세요</p>
+    <p class="idle-text" id="idleText">5분 동안 사용하지 않아, 개인정보 보호를 위해<br>입력한 이름과 학번을 지웠습니다.</p>
+  </div>
+</div>
+
 <script>
 const POLL_MS = 3000;
 const $ = id => document.getElementById(id);
@@ -956,6 +974,7 @@ function showFlash(text, tone) {
 }
 
 async function refresh() {
+  if (expired) return;
   try {
     const { sid, name } = getInputs();
     const res = await fetch('/u/status', {
@@ -964,6 +983,7 @@ async function refresh() {
       body: JSON.stringify({ student_id: sid, student_name: name })
     });
     const data = await res.json();
+    if (expired) return;  // 기다리는 사이 만료됐으면 무시
     umbrellas = data.umbrellas;
     update();
     handleSpecial(data.special, sid + '|' + name, name);
@@ -1069,8 +1089,51 @@ function bloom(name) {
   }
 }
 
+// ---- 5분 동안 조작이 없으면 입력을 지우고 화면을 잠금 (개인정보 보호) ----
+// 다시 쓰려면 QR을 다시 찍어 페이지를 새로 열어야 함
+// 이름/학번은 메모리에만 있고 브라우저 저장소에는 남기지 않음
+const IDLE_MS = 5 * 60 * 1000;
+const idleEl = $('idle'), mainEl = document.querySelector('main');
+let lastActivity = Date.now();
+let expired = false;
+let pollTimer = null;
+
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(refresh, POLL_MS);
+}
+
+function markActive() { if (!expired) lastActivity = Date.now(); }
+['pointerdown', 'keydown', 'input', 'scroll', 'touchstart'].forEach(ev =>
+  window.addEventListener(ev, markActive, { passive: true, capture: true }));
+
+function expire() {
+  if (expired || busy) return;  // 대여/반납 처리 중이면 끝난 뒤에 다시 확인
+  expired = true;
+  clearInterval(pollTimer);
+  clearTimeout(inputTimer);
+  nameInput.value = '';
+  sidInput.value = '';
+  selectedId = null;
+  flash = null;
+  specialKey = null;
+  update();
+  const petals = document.querySelector('.petal-layer');
+  if (petals) petals.remove();
+  mainEl.inert = true;
+  idleEl.hidden = false;
+  $('idleBox').focus();
+}
+
+function checkIdle() {
+  if (!expired && Date.now() - lastActivity >= IDLE_MS) expire();
+}
+setInterval(checkIdle, 15000);
+// 휴대폰 화면이 꺼졌다 켜지면 타이머가 늦게 돌 수 있어 바로 확인
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkIdle(); });
+
 update();
-setInterval(refresh, POLL_MS);
+startPolling();
 </script>
 </body>
 </html>
