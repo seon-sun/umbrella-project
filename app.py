@@ -656,32 +656,38 @@ STUDENT_HTML = """<!DOCTYPE html>
   --camellia: #BE1E3A;  /* 동백꽃 */
   --serif: 'Gowun Batang', serif;
   --sans: 'IBM Plex Sans KR', system-ui, sans-serif;
-  --cell: calc((min(100vw, 420px) - 40px) / 8);  /* 제목 8칸이 본문 폭과 꼭 맞게 */
+  --gutter-l: max(20px, env(safe-area-inset-left));   /* 노치/펀치홀 기기 가로 모드 대응 */
+  --gutter-r: max(20px, env(safe-area-inset-right));
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background: var(--paper); color: var(--ink); word-break: keep-all; overflow-wrap: break-word; }
-.page { max-width: 420px; margin: 0 auto; padding: 32px 20px 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+.page {
+  max-width: 440px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+  padding: calc(20px + env(safe-area-inset-top)) var(--gutter-r) 0 var(--gutter-l);
+}
 
 /* 제목: 원고지 칸에 쓴 글씨 */
-.manuscript { display: grid; gap: 6px; margin-bottom: 18px; }
-.manuscript .row { display: grid; width: max-content; grid-template-columns: repeat(8, var(--cell)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* 칸 크기는 본문 폭의 1/8 → 어떤 기기 폭에서도 우산 칸과 양 끝이 맞음 */
+.manuscript { display: grid; gap: 5px; margin-bottom: 14px; container-type: inline-size; }
+.manuscript .row { display: grid; grid-template-columns: repeat(8, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .manuscript .row span {
-  height: var(--cell); border-right: 1px solid var(--line);
+  aspect-ratio: 1; border-right: 1px solid var(--line);
   display: flex; align-items: center; justify-content: center;
-  font-family: var(--serif); font-weight: 700; font-size: calc(var(--cell) * 0.56); line-height: 1;
+  font-family: var(--serif); font-weight: 700; line-height: 1;
+  font-size: 22px; font-size: calc(100cqi / 8 * 0.56);
   animation: ink-in 0.6s ease-out calc(var(--i, 0) * 70ms) both;
 }
 .manuscript .row span:first-child { border-left: 1px solid var(--line); }
 @keyframes ink-in { from { opacity: 0; filter: blur(4px); transform: scale(1.18); } to { opacity: 1; filter: none; transform: none; } }
 
-.lead { color: var(--muted); font-size: 0.9375rem; margin-bottom: 28px; }
+.lead { color: var(--muted); font-size: 0.9375rem; margin-bottom: 18px; }
 
 /* 입력 */
-.fields { display: grid; grid-template-columns: 2fr 3fr; gap: 12px; margin-bottom: 28px; }
+.fields { display: grid; grid-template-columns: 2fr 3fr; gap: 12px; margin-bottom: 20px; }
 .field label { display: block; font-size: 0.8125rem; font-weight: 600; margin-bottom: 6px; }
 .field input {
-  width: 100%; height: 48px; padding: 0 2px; border: 0; border-bottom: 1.5px solid var(--line);
+  width: 100%; height: 44px; padding: 0 2px; border: 0; border-bottom: 1.5px solid var(--line);
   background: transparent; font-family: var(--serif); font-size: 1.25rem; color: var(--ink); border-radius: 0;
   transition: border-color 0.2s;
 }
@@ -690,7 +696,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
 .field input[aria-invalid="true"] { border-bottom-color: var(--camellia); }
 
 /* 우산 칸 */
-.count { font-size: 0.9375rem; margin-bottom: 12px; }
+.count { font-size: 0.9375rem; margin-bottom: 10px; }
 .count b { font-family: var(--serif); font-size: 1.375rem; font-weight: 700; color: var(--leaf); margin: 0 2px; }
 .grid { display: grid; grid-template-columns: repeat(6, 1fr); row-gap: 8px; }
 .cell {
@@ -719,16 +725,17 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
 .legend .sw-broken { background: linear-gradient(to top right, transparent 45%, #C9D3CD 45%, #C9D3CD 55%, transparent 55%); }
 
 /* 안내 */
-.rules { margin: 0 0 32px; padding: 14px 0 14px 14px; border-left: 2px solid var(--camellia); background: #F6F8F6; list-style: none; display: grid; gap: 6px; }
+.rules { margin: 0 0 22px; padding: 12px 8px 12px 14px; border-left: 2px solid var(--camellia); background: #F6F8F6; list-style: none; display: grid; gap: 6px; }
 .rules li { font-size: 0.8125rem; color: var(--muted); padding-left: 14px; position: relative; }
 .rules li::before { content: ""; position: absolute; left: 0; top: 0.6em; width: 5px; height: 5px; background: var(--line); }
 .rules strong { color: var(--ink); font-weight: 600; }
 
 /* 하단 동작 바 */
 .bar {
-  position: sticky; bottom: 0; margin: auto -20px 0; padding: 14px 20px calc(14px + env(safe-area-inset-bottom));
+  position: sticky; bottom: 0; margin: auto calc(-1 * var(--gutter-r)) 0 calc(-1 * var(--gutter-l));
+  padding: 12px var(--gutter-r) calc(12px + env(safe-area-inset-bottom)) var(--gutter-l);  /* 아이폰 홈 바 영역 피함 */
   background: rgba(251, 251, 248, 0.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; min-height: 76px;
+  border-top: 1px solid var(--line); display: flex; align-items: center; gap: 12px; min-height: 72px;
 }
 .bar-text { flex: 1; min-width: 0; }
 .bar-title { font-family: var(--serif); font-size: 1.125rem; font-weight: 700; }
@@ -776,6 +783,23 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
 @keyframes flower-spin {
   from { transform: rotate(var(--r0)) rotateX(20deg); }
   to { transform: rotate(calc(var(--r0) + 220deg)) rotateX(35deg); }
+}
+
+/* 세로가 짧은 폰(아이폰 SE, 소형 안드로이드, 브라우저 주소창이 큰 경우): 우산 칸이 더 빨리 보이게 */
+@media (max-height: 740px) {
+  .page { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .manuscript { gap: 4px; margin-bottom: 10px; }
+  .manuscript .row span { aspect-ratio: 5 / 4; }
+  .lead { font-size: 0.875rem; margin-bottom: 12px; }
+  .field label { margin-bottom: 2px; }
+  .fields { margin-bottom: 14px; }
+  .rules { margin-bottom: 16px; padding-top: 9px; padding-bottom: 9px; gap: 3px; }
+  .count { margin-bottom: 8px; }
+}
+/* 아주 좁은 폰(갤럭시 폴드 커버 화면 등) */
+@media (max-width: 350px) {
+  .fields { gap: 10px; }
+  .legend { gap: 6px 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
