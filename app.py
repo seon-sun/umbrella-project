@@ -380,6 +380,15 @@ def claim_daily_job(job_key, today):
         conn.close()
 
 
+def overdue_days_of(rented_kst, today):
+    """대여일 기준 반납 기한(RENT_DAYS일)을 며칠 넘겼는지. 1 이상이면 연체."""
+    return (today - rented_kst.date()).days - RENT_DAYS
+
+
+def is_overdue(rented_at):
+    return overdue_days_of(_to_kst(rented_at), datetime.now(KST).date()) >= 1
+
+
 def check_overdue():
     today = datetime.now(KST).date()
     conn = get_db()
@@ -397,7 +406,7 @@ def check_overdue():
 
     for row in rows:
         rented_kst = _to_kst(row["rented_at"])
-        overdue_days = (today - rented_kst.date()).days - RENT_DAYS
+        overdue_days = overdue_days_of(rented_kst, today)
         if overdue_days >= 1:
             send_discord(f"⚠️ [연체 {overdue_days}일차] {row['student_name']} / {row['student_id']} → "
                          f"{row['id']}번 우산 (대여일: {rented_kst.strftime('%Y-%m-%d')})")
@@ -617,19 +626,30 @@ def umbrella_action():
             return jsonify({"ok": True, "msg": f"{uid}번 우산을 빌렸습니다."})
 
         if action == "return":
+            # 반납 전 대여 시각도 함께 받아 옴 (이스터에그: 제때 반납했는지 판단)
             cur.execute("""
-                UPDATE umbrellas
+                WITH old AS (
+                    SELECT id, rented_at FROM umbrellas
+                    WHERE id=%s AND status='rented' AND student_id=%s AND student_name=%s
+                    FOR UPDATE
+                )
+                UPDATE umbrellas u
                 SET status='available', student_id=NULL, student_name=NULL, rented_at=NULL
-                WHERE id=%s AND status='rented' AND student_id=%s AND student_name=%s
+                FROM old WHERE u.id = old.id
+                RETURNING old.rented_at
             """, (uid, student_id, student_name))
-            if cur.rowcount == 0:
+            row = cur.fetchone()
+            if row is None:
                 conn.rollback()
                 return jsonify({"ok": False, "msg": "본인이 대여한 우산만 반납 가능합니다."})
             conn.commit()
             refresh_cache()
             notify(f"🔴 [반납] {student_name} / {student_id} → {uid}번 우산",
                    "🌂 우산 반납", f"{student_name} / {uid}번 우산 반납")
-            return jsonify({"ok": True, "msg": f"{uid}번 우산을 반납했습니다."})
+            # 이스터에그 대상자가 반납 기한 안에 돌려주면 동백 한 송이 (응답엔 여부만 담음)
+            bloom = ((student_id, student_name) in EASTER_EGG_STUDENTS
+                     and (row[0] is None or not is_overdue(row[0])))
+            return jsonify({"ok": True, "msg": f"{uid}번 우산을 반납했습니다.", "bloom": bloom})
 
         return jsonify({"ok": False, "msg": "알 수 없는 요청"}), 400
     finally:
@@ -751,7 +771,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
 
 /* 제목: 원고지 칸에 쓴 글씨 */
 /* 칸 크기는 본문 폭의 1/8 → 어떤 기기 폭에서도 우산 칸과 양 끝이 맞음 */
-.manuscript { display: grid; gap: 5px; margin-bottom: 14px; container-type: inline-size; }
+.manuscript { display: grid; gap: 5px; margin-bottom: 14px; container-type: inline-size; position: relative; }
 .manuscript .row { display: grid; grid-template-columns: repeat(8, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .manuscript .row span {
   aspect-ratio: 1; border-right: 1px solid var(--line);
@@ -871,7 +891,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
 @media (max-height: 740px) {
   .page { padding-top: calc(12px + env(safe-area-inset-top)); }
   .manuscript { gap: 4px; margin-bottom: 10px; }
-  .manuscript .row span { aspect-ratio: 5 / 4; }
+  .manuscript .row span, .seal-slot { aspect-ratio: 5 / 4; }
   .lead { font-size: 0.875rem; margin-bottom: 12px; }
   .field label { margin-bottom: 2px; }
   .fields { margin-bottom: 14px; }
@@ -884,9 +904,48 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
   .legend { gap: 6px 10px; }
 }
 
+/* 이스터에그: 첫 줄 마지막 빈칸에 찍히는 낙관(도장). 누르면 꽃잎이 다시 흩날림 */
+.seal-slot {
+  position: absolute; top: 0; right: 0; width: calc(100cqi / 8); aspect-ratio: 1;
+  display: flex; align-items: center; justify-content: center;
+}
+.seal-slot[hidden] { display: none; }
+.seal {
+  width: 80%; aspect-ratio: 1; border: 0; border-radius: 3px; padding: 0; cursor: pointer;
+  background: var(--camellia); color: #FBEFEF; mix-blend-mode: multiply;
+  box-shadow: inset 0 0 0 1.5px rgba(251, 239, 239, 0.55), inset 0 0 6px rgba(80, 0, 15, 0.35);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-family: var(--serif); font-weight: 700; font-size: calc(100cqi / 8 * 0.3); line-height: 1.02;
+  transform: rotate(-6deg); -webkit-tap-highlight-color: transparent;
+}
+.seal.is-stamping { animation: seal-stamp 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.seal:active { transform: rotate(-6deg) scale(0.92); }
+.seal:focus-visible { outline: 2.5px solid var(--leaf); outline-offset: 3px; }
+@keyframes seal-stamp {
+  0% { opacity: 0; transform: rotate(-14deg) scale(1.9); filter: blur(2px); }
+  55% { opacity: 1; transform: rotate(-5deg) scale(0.9); filter: none; }
+  100% { opacity: 1; transform: rotate(-6deg) scale(1); }
+}
+/* 이스터에그: 제때 반납하면 그 우산 칸에 동백 한 송이가 떨어짐 */
+.drop-flower {
+  position: fixed; z-index: 50; pointer-events: none;
+  animation: flower-drop 2.6s cubic-bezier(0.35, 0.1, 0.4, 1) both;
+}
+.drop-flower svg { display: block; width: 100%; height: 100%; }
+@keyframes flower-drop {
+  0% { opacity: 0; transform: translateY(-140px) rotate(-70deg) scale(0.85); }
+  12% { opacity: 1; }
+  45% { transform: translateY(0) rotate(8deg) scale(1); }
+  52% { transform: translateY(-6px) rotate(4deg) scale(1); }
+  60% { transform: translateY(0) rotate(0) scale(1); }
+  82% { opacity: 1; transform: translateY(0) rotate(0) scale(1); }
+  100% { opacity: 0; transform: translateY(4px) rotate(0) scale(0.96); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .manuscript .row span { animation: none; }
-  .petal-layer { display: none; }
+  .petal-layer, .drop-flower { display: none; }
+  .seal.is-stamping { animation: none; }
 }
 </style>
 </head>
@@ -937,6 +996,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
   <h1 class="manuscript" aria-label="국어국문학과 우산 대여 사업">
     <span class="row" aria-hidden="true"><span style="--i:0">국</span><span style="--i:1">어</span><span style="--i:2">국</span><span style="--i:3">문</span><span style="--i:4">학</span><span style="--i:5">과</span><span></span><span></span></span>
     <span class="row" aria-hidden="true"><span style="--i:6">우</span><span style="--i:7">산</span><span></span><span style="--i:8">대</span><span style="--i:9">여</span><span></span><span style="--i:10">사</span><span style="--i:11">업</span></span>
+    <span class="seal-slot" id="sealSlot" hidden><button type="button" class="seal" id="seal" aria-label="동백꽃 다시 보기"><span aria-hidden="true">冬</span><span aria-hidden="true">柏</span></button></span>
   </h1>
   <p class="lead">이름과 학번을 입력하고 우산을 고른 후, 대여/반납을 진행해주세요.</p>
 
@@ -1097,7 +1157,7 @@ async function refresh() {
     if (data.expired) { expire(EXPIRED_TEXT); return; }  // 서버에서 토큰이 폐기됨 (서버 재시작 등)
     umbrellas = data.umbrellas;
     update();
-    handleSpecial(data.special, sid + '|' + name, name);
+    handleSpecial(data.special, sid + '|' + name);
   } catch (e) {}
 }
 
@@ -1119,6 +1179,7 @@ barBtn.addEventListener('click', async () => {
     tokenExpired = !!data.expired;
     showFlash(data.msg || '', data.ok ? 'ok' : 'err');
     if (data.ok) selectedId = null;
+    if (data.ok && data.bloom) dropFlower(sel.id);
   } catch (e) {
     showFlash('연결이 끊겼습니다. 다시 시도하세요.', 'err');
   }
@@ -1140,11 +1201,65 @@ nameInput.addEventListener('input', onInput);
 // ---- 이스터에그: 특정 학번+이름이면 동백이 흩날림 ----
 let specialKey = null;  // 이미 보여준 입력값 (같은 입력에 반복 재생 방지)
 
-function handleSpecial(special, key, name) {
-  if (!special) { specialKey = null; return; }
+const sealSlot = $('sealSlot'), sealBtn = $('seal');
+
+// 그날 첫 번째일 때만 꽃잎이 흩날림. 이 기기에는 '마지막으로 본 날짜'만 저장 (이름/학번은 저장 안 함)
+const BLOOM_DAY_KEY = 'camellia-bloom-day';
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+function firstBloomToday() {
+  try {
+    if (localStorage.getItem(BLOOM_DAY_KEY) === todayStr()) return false;
+    localStorage.setItem(BLOOM_DAY_KEY, todayStr());
+  } catch (e) {}  // 저장소를 못 쓰는 브라우저면 매번 첫 번째로 취급
+  return true;
+}
+
+function showSeal() {
+  sealSlot.hidden = false;
+  sealBtn.classList.remove('is-stamping');
+  void sealBtn.offsetWidth;  // 애니메이션 다시 시작
+  sealBtn.classList.add('is-stamping');
+}
+function hideSeal() {
+  sealSlot.hidden = true;
+  sealBtn.classList.remove('is-stamping');
+}
+sealBtn.addEventListener('click', () => bloom());
+
+function handleSpecial(special, key) {
+  if (!special) {
+    specialKey = null;
+    hideSeal();
+    return;
+  }
   if (specialKey === key) return;
   specialKey = key;
-  bloom(name);
+  if (firstBloomToday()) {
+    bloom();
+    setTimeout(() => { if (specialKey === key) showSeal(); }, 2600);  // 꽃잎이 내려앉을 즈음 낙관
+  } else {
+    showSeal();
+  }
+}
+
+// 제때 반납한 우산 칸에 동백 한 송이
+function dropFlower(uid) {
+  const cell = $('u-' + uid);
+  if (!cell) return;
+  const r = cell.getBoundingClientRect();
+  const size = r.width * 0.78;
+  const f = document.createElement('div');
+  f.className = 'drop-flower';
+  f.style.left = (r.left + (r.width - size) / 2) + 'px';
+  f.style.top = (r.top + (r.height - size) / 2) + 'px';
+  f.style.width = size + 'px';
+  f.style.height = size + 'px';
+  f.appendChild(makeSymbol('camellia', '0 0 96 96'));
+  f.addEventListener('animationend', () => f.remove());
+  document.body.appendChild(f);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1178,13 +1293,13 @@ function spawn(layer, opts) {
   Object.entries(vars).forEach(([k, v]) => p.style.setProperty(k, v));
   const sway = document.createElement('div');
   sway.className = 'petal-sway';
-  sway.appendChild(opts.flower ? makeSymbol('camellia', '-48 -48 96 96') : makeSymbol('petal', '0 0 40 44'));
+  sway.appendChild(opts.flower ? makeSymbol('camellia', '0 0 96 96') : makeSymbol('petal', '0 0 40 44'));
   p.appendChild(sway);
   p.addEventListener('animationend', e => { if (e.target === p) p.remove(); });
   layer.appendChild(p);
 }
 
-function bloom(name) {
+function bloom() {
   let layer = document.querySelector('.petal-layer');
   if (!layer) {
     layer = document.createElement('div');
@@ -1241,9 +1356,11 @@ function expire(text) {
   selectedId = null;
   flash = null;
   specialKey = null;
+  hideSeal();
   update();
   const petals = document.querySelector('.petal-layer');
   if (petals) petals.remove();
+  document.querySelectorAll('.drop-flower').forEach(f => f.remove());
   mainEl.inert = true;
   idleEl.hidden = false;
   $('idleBox').focus();
