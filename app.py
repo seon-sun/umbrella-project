@@ -1003,7 +1003,7 @@ body { font-family: var(--sans); font-size: 16px; line-height: 1.55; background:
   <div class="fields">
     <div class="field">
       <label for="student_name">이름</label>
-      <input type="text" id="student_name" placeholder="홍길동" maxlength="{{ max_name_len }}" autocomplete="name">
+      <input type="text" id="student_name" placeholder="김국문" maxlength="{{ max_name_len }}" autocomplete="name">
     </div>
     <div class="field">
       <label for="student_id">학번</label>
@@ -1198,24 +1198,13 @@ function onInput() {
 sidInput.addEventListener('input', onInput);
 nameInput.addEventListener('input', onInput);
 
-// ---- 이스터에그: 특정 학번+이름이면 동백이 흩날림 ----
+// ---- 이스터에그: 특정 학번+이름이면 낙관이 찍히고, 낙관을 누르면 동백이 흩날림 ----
 let specialKey = null;  // 이미 보여준 입력값 (같은 입력에 반복 재생 방지)
 
 const sealSlot = $('sealSlot'), sealBtn = $('seal');
 
-// 그날 첫 번째일 때만 꽃잎이 흩날림. 이 기기에는 '마지막으로 본 날짜'만 저장 (이름/학번은 저장 안 함)
-const BLOOM_DAY_KEY = 'camellia-bloom-day';
-function todayStr() {
-  const d = new Date();
-  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
-}
-function firstBloomToday() {
-  try {
-    if (localStorage.getItem(BLOOM_DAY_KEY) === todayStr()) return false;
-    localStorage.setItem(BLOOM_DAY_KEY, todayStr());
-  } catch (e) {}  // 저장소를 못 쓰는 브라우저면 매번 첫 번째로 취급
-  return true;
-}
+// 예전 버전이 기기에 남긴 '마지막으로 꽃잎 본 날짜' 정리 (이제 브라우저 저장소는 쓰지 않음)
+try { localStorage.removeItem('camellia-bloom-day'); } catch (e) {}
 
 function showSeal() {
   sealSlot.hidden = false;
@@ -1227,7 +1216,11 @@ function hideSeal() {
   sealSlot.hidden = true;
   sealBtn.classList.remove('is-stamping');
 }
-sealBtn.addEventListener('click', () => bloom());
+sealBtn.addEventListener('click', () => {
+  // 연타해도 꽃잎이 계속 쌓이지 않게: 앞의 꽃잎이 거의 다 떨어진 뒤에만 다시
+  if (document.querySelectorAll('.petal').length > 15) return;
+  bloom();
+});
 
 function handleSpecial(special, key) {
   if (!special) {
@@ -1237,12 +1230,7 @@ function handleSpecial(special, key) {
   }
   if (specialKey === key) return;
   specialKey = key;
-  if (firstBloomToday()) {
-    bloom();
-    setTimeout(() => { if (specialKey === key) showSeal(); }, 2600);  // 꽃잎이 내려앉을 즈음 낙관
-  } else {
-    showSeal();
-  }
+  showSeal();  // 꽃잎은 낙관을 눌렀을 때만
 }
 
 // 제때 반납한 우산 칸에 동백 한 송이
